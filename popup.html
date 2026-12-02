@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      width: 280px;
+      padding: 16px;
+      margin: 0;
+      text-align: center;
+    }
+    .badge {
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #334155;
+      display: inline-block;
+      margin-bottom: 10px;
+    }
+    .badge.running { background: #065f46; color: #6ee7b7; }
+    .badge.paused  { background: #7f1d1d; color: #fca5a5; }
+    .time {
+      font-size: 2.2rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      margin: 8px 0 14px;
+    }
+    .controls { display: flex; gap: 8px; justify-content: center; }
+    button {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #startBtn { background: #3b82f6; color: #fff; }
+    #pauseBtn { background: #f59e0b; color: #0f172a; }
+    #resetBtn { background: #475569; color: #fff; }
+  </style>
+</head>
+<body>
+  <div id="statusBadge" class="badge">Stopped</div>
+  <div id="display" class="time">00:00:00</div>
+  <div class="controls">
+    <button id="startBtn">Start</button>
+    <button id="pauseBtn">Pause</button>
+    <button id="resetBtn">Reset</button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
