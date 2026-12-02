@@ -27,4 +27,4 @@ A lightweight, privacy-first **Chrome Extension (Manifest V3)** designed to accu
 
 1. Clone this repository:
    ```bash
-   git clone [https://github.com/your-username/time-tracker.git](https://github.com/your-username/time-tracker.git)
+   git clone [https://github.com/bucky79/TimeTracker.git](https://github.com/bucky79/TimeTracker.git)
