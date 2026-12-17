@@ -1,25 +1,20 @@
 const STORAGE_KEY = "trackerState";
-const SLEEP_THRESHOLD_MS = 5000; // Any gap > 5s means laptop slept or lid closed
+const SLEEP_THRESHOLD_MS = 5000;
 
 let state = {
   elapsedMs: 0,
+  inactiveMs: 0,
   userStarted: false,
   isCounting: false,
-  pauseReason: "",
-  lastTick: null
+  pauseReason: null,
+  lastTick: null,
+  showSummary: false,
 };
 
-let idleState = "active"; // "active" | "idle" | "locked"
+let idleState = "active";
 let tickTimer = null;
 
-// Load saved state on service worker startup
-chrome.storage.local.get([STORAGE_KEY], (res) => {
-  if (res[STORAGE_KEY]) {
-    state = { ...state, ...res[STORAGE_KEY], lastTick: Date.now() };
-  }
-  evaluateState();
-});
-
+// --- Storage & Badge Helpers ---
 function saveState() {
   chrome.storage.local.set({ [STORAGE_KEY]: state });
   updateBadge();
@@ -30,74 +25,17 @@ function updateBadge() {
     chrome.action.setBadgeText({ text: "" });
     return;
   }
-  const mins = Math.floor(state.elapsedMs / 60000);
-  const label = mins >= 60 ? `${Math.floor(mins / 60)}h` : `${mins}m`;
-  chrome.action.setBadgeText({ text: label });
+
+  const totalMinutes = Math.floor(state.elapsedMs / 60000);
+  const text = totalMinutes >= 60 ? `${Math.floor(totalMinutes / 60)}h` : `${totalMinutes}m`;
+
+  chrome.action.setBadgeText({ text });
   chrome.action.setBadgeBackgroundColor({
-    color: state.isCounting ? "#059669" : "#dc2626"
+    color: state.isCounting ? "#16a34a" : "#dc2626", // Green = active, Red = auto-paused
   });
 }
 
-function evaluateState() {
-  if (!state.userStarted) {
-    state.isCounting = false;
-    state.pauseReason = "";
-    stopLoop();
-    saveState();
-    return;
-  }
-
-  if (!navigator.onLine) {
-    pauseInternal("Offline");
-    return;
-  }
-
-  if (idleState === "locked" || idleState === "idle") {
-    pauseInternal(idleState === "locked" ? "Screen Locked" : "Idle / AFK");
-    return;
-  }
-
-  if (!state.isCounting) {
-    state.isCounting = true;
-    state.pauseReason = "";
-    state.lastTick = Date.now();
-    startLoop();
-  }
-  saveState();
-}
-
-function pauseInternal(reason) {
-  state.isCounting = false;
-  state.pauseReason = reason;
-  stopLoop();
-  saveState();
-}
-
-function startLoop() {
-  if (tickTimer) return;
-  tickTimer = setInterval(() => {
-    if (!state.isCounting) return;
-
-    const now = Date.now();
-    const delta = now - (state.lastTick || now);
-    state.lastTick = now;
-
-    // Discard sleep / lid-close gaps
-    if (delta > SLEEP_THRESHOLD_MS) {
-      evaluateState();
-      return;
-    }
-
-    if (!navigator.onLine) {
-      pauseInternal("Offline");
-      return;
-    }
-
-    state.elapsedMs += delta;
-    saveState();
-  }, 1000);
-}
-
+// --- Core Decision Engine ---
 function stopLoop() {
   if (tickTimer) {
     clearInterval(tickTimer);
@@ -105,45 +43,166 @@ function stopLoop() {
   }
 }
 
-// OS Screen Lock & AFK detection (120 seconds threshold)
+function pauseInternal(reason) {
+  const now = Date.now();
+  if (state.lastTick && !state.isCounting) {
+    state.inactiveMs += Math.max(0, now - state.lastTick);
+  }
+  state.isCounting = false;
+  state.pauseReason = reason;
+  state.lastTick = now;
+  saveState();
+}
+
+function evaluateState() {
+  if (!state.userStarted) {
+    stopLoop();
+    state.isCounting = false;
+    state.pauseReason = null;
+    saveState();
+    return;
+  }
+
+  // Pause ONLY when the screen is actually locked (ignores offline & screen dim)
+  if (idleState === "locked") {
+    pauseInternal("Screen Locked");
+    startLoop();
+    return;
+  }
+
+  // Keep counting for active, idle/dimmed, and offline states
+  const now = Date.now();
+  if (!state.isCounting && state.lastTick) {
+    state.inactiveMs += Math.max(0, now - state.lastTick);
+  }
+
+  state.isCounting = true;
+  state.pauseReason = null;
+  state.lastTick = now;
+  saveState();
+  startLoop();
+}
+
+// --- 1-Second Tick Loop ---
+function startLoop() {
+  if (tickTimer) return;
+
+  tickTimer = setInterval(() => {
+    const now = Date.now();
+    const delta = state.lastTick ? Math.max(0, now - state.lastTick) : 0;
+    state.lastTick = now;
+
+    if (!state.userStarted) {
+      stopLoop();
+      return;
+    }
+
+    if (!state.isCounting) {
+      state.inactiveMs += delta;
+    } else if (delta > SLEEP_THRESHOLD_MS) {
+      // Laptop slept or lid was closed -> route gap to inactiveMs
+      state.inactiveMs += delta;
+      evaluateState();
+    } else {
+      state.elapsedMs += delta;
+    }
+
+    saveState();
+  }, 1000);
+}
+
+// --- Restore State on Startup / Wake ---
+chrome.storage.local.get([STORAGE_KEY], (result) => {
+  const saved = result[STORAGE_KEY];
+  const now = Date.now();
+
+  if (saved) {
+    if (saved.userStarted && saved.lastTick) {
+      const gap = now - saved.lastTick;
+      if (gap > SLEEP_THRESHOLD_MS) {
+        saved.inactiveMs = (saved.inactiveMs || 0) + gap;
+      }
+    }
+    state = { ...state, ...saved };
+  }
+
+  chrome.idle.queryState(120, (currentIdle) => {
+    idleState = currentIdle || "active";
+    evaluateState();
+  });
+});
+
+// --- System Listeners ---
 chrome.idle.setDetectionInterval(120);
+
 chrome.idle.onStateChanged.addListener((newState) => {
   idleState = newState;
   evaluateState();
 });
 
-// Keep-alive alarm every 1 minute so service worker wakes after sleep/idle
+// --- Keep-Alive Alarm (every 1 minute) ---
 chrome.alarms.create("keepAlive", { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener(() => {
-  chrome.idle.queryState(120, (currentIdle) => {
-    idleState = currentIdle;
-    evaluateState();
-  });
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "keepAlive" && state.userStarted) {
+    const now = Date.now();
+    if (state.lastTick) {
+      const gap = now - state.lastTick;
+      if (gap > SLEEP_THRESHOLD_MS) {
+        state.inactiveMs += gap;
+        state.lastTick = now;
+      }
+    }
+    chrome.idle.queryState(120, (currentIdle) => {
+      idleState = currentIdle || "active";
+      evaluateState();
+    });
+  }
 });
 
-// Network listeners
-self.addEventListener("online", () => evaluateState());
-self.addEventListener("offline", () => pauseInternal("Offline"));
+// --- Messages from popup.js ---
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const now = Date.now();
 
-// Messages from popup UI
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg.action === "START") {
+  if (message.action === "START") {
     state.userStarted = true;
-    state.lastTick = Date.now();
-    evaluateState();
-  } else if (msg.action === "PAUSE") {
+    state.showSummary = false;
+    state.lastTick = now;
+    chrome.idle.queryState(120, (currentIdle) => {
+      idleState = currentIdle || "active";
+      evaluateState();
+      sendResponse(state);
+    });
+    return true;
+  }
+
+  if (message.action === "PAUSE") {
+    if (!state.isCounting && state.lastTick) {
+      state.inactiveMs += Math.max(0, now - state.lastTick);
+    }
     state.userStarted = false;
-    evaluateState();
-  } else if (msg.action === "RESET") {
-    state = {
-      elapsedMs: 0,
-      userStarted: false,
-      isCounting: false,
-      pauseReason: "",
-      lastTick: null
-    };
+    state.isCounting = false;
+    state.pauseReason = null;
+    state.showSummary = true;
+    state.lastTick = null;
     stopLoop();
     saveState();
+    sendResponse(state);
+    return;
   }
-  sendResponse(state);
+
+  if (message.action === "RESET") {
+    stopLoop();
+    state = {
+      elapsedMs: 0,
+      inactiveMs: 0,
+      userStarted: false,
+      isCounting: false,
+      pauseReason: null,
+      lastTick: null,
+      showSummary: false,
+    };
+    saveState();
+    sendResponse(state);
+  }
 });

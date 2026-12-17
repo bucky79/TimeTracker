@@ -7,7 +7,7 @@
       font-family: system-ui, sans-serif;
       background: #0f172a;
       color: #f8fafc;
-      width: 280px;
+      width: 290px;
       padding: 16px;
       margin: 0;
       text-align: center;
@@ -39,6 +39,31 @@
     #startBtn { background: #3b82f6; color: #fff; }
     #pauseBtn { background: #f59e0b; color: #0f172a; }
     #resetBtn { background: #475569; color: #fff; }
+
+    /* Summary card shown on Pause */
+    .summary {
+      margin-top: 14px;
+      padding: 10px 12px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      text-align: left;
+      font-size: 0.85rem;
+      display: none;
+    }
+    .summary.visible { display: block; }
+    .summary-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+    }
+    .summary-row span:first-child { color: #94a3b8; }
+    .summary-row span:last-child {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .active-val { color: #6ee7b7; }
+    .inactive-val { color: #fca5a5; }
   </style>
 </head>
 <body>
@@ -49,6 +74,18 @@
     <button id="pauseBtn">Pause</button>
     <button id="resetBtn">Reset</button>
   </div>
+
+  <div id="summaryBox" class="summary">
+    <div class="summary-row">
+      <span>Total Active Time:</span>
+      <span id="activeTotal" class="active-val">00:00:00</span>
+    </div>
+    <div class="summary-row">
+      <span>Total Inactive Time:</span>
+      <span id="inactiveTotal" class="inactive-val">00:00:00</span>
+    </div>
+  </div>
+
   <script src="popup.js"></script>
 </body>
 </html>

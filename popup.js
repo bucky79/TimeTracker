@@ -1,8 +1,11 @@
 const displayEl = document.getElementById("display");
 const statusEl = document.getElementById("statusBadge");
+const summaryBox = document.getElementById("summaryBox");
+const activeTotalEl = document.getElementById("activeTotal");
+const inactiveTotalEl = document.getElementById("inactiveTotal");
 
 function formatTime(ms) {
-  const totalSeconds = Math.floor(ms / 1000);
+  const totalSeconds = Math.floor((ms || 0) / 1000);
   const seconds = totalSeconds % 60;
   const minutes = Math.floor(totalSeconds / 60) % 60;
   const hours = Math.floor(totalSeconds / 3600);
@@ -12,17 +15,26 @@ function formatTime(ms) {
 
 function render(state) {
   if (!state) return;
-  displayEl.textContent = formatTime(state.elapsedMs || 0);
+  displayEl.textContent = formatTime(state.elapsedMs);
 
   if (!state.userStarted) {
-    statusEl.textContent = "Stopped";
+    statusEl.textContent = state.showSummary ? "Paused" : "Stopped";
     statusEl.className = "badge";
   } else if (state.isCounting) {
     statusEl.textContent = "Counting";
     statusEl.className = "badge running";
   } else {
-    statusEl.textContent = `Paused (${state.pauseReason || "Inactive"})`;
+    statusEl.textContent = `Auto-Paused (${state.pauseReason || "Inactive"})`;
     statusEl.className = "badge paused";
+  }
+
+  // Show breakdown when user clicks Pause
+  if (state.showSummary) {
+    activeTotalEl.textContent = formatTime(state.elapsedMs);
+    inactiveTotalEl.textContent = formatTime(state.inactiveMs);
+    summaryBox.classList.add("visible");
+  } else {
+    summaryBox.classList.remove("visible");
   }
 }
 
